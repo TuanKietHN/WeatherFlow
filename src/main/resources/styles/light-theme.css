@@ -1,0 +1,49 @@
+/* ===== Light Theme ===== */
+
+.main-view {
+    -fx-background-color: #ffffff;
+}
+.main-container {
+    -fx-background-color: #F5F5F5;
+}
+
+/* Text */
+.app-title,
+.location-text {
+    -fx-fill: #1a1a1a;
+}
+.temp-text {
+    -fx-fill: #1976d2;
+}
+.desc-text {
+    -fx-fill: #666666;
+}
+
+/* Cards */
+.card {
+    -fx-background-color: white;
+    -fx-border-color: #e0e0e0;
+}
+
+/* Sidebar */
+.sidebar-view {
+    -fx-background-color: white;
+}
+
+/* Buttons */
+.mfx-button {
+    -fx-background-color: #2962ff;
+    -fx-text-fill: white;
+}
+.mfx-button:hover {
+    -fx-background-color: #4a83ff;
+}
+
+/* Inputs */
+.mfx-text-field {
+    -fx-text-fill: #111;
+}
+.weather-card {
+    -fx-background-color: white;
+    -fx-border-color: #e0e0e0;
+}

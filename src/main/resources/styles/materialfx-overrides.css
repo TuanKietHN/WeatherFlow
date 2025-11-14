@@ -1,0 +1,25 @@
+/* ===== MaterialFX Global Overrides ===== */
+
+.mfx-button {
+    -mfx-ripple-color: rgba(255,255,255,0.25);
+    -fx-background-radius: 10;
+    -fx-font-weight: 600;
+    -fx-padding: 12 20;
+}
+
+.mfx-toggle-button {
+    -mfx-main: #2962ff;
+    -mfx-radius: 14;
+}
+
+.mfx-text-field {
+    -mfx-main: #2962ff;
+    -mfx-focus-color: #2962ff;
+    -mfx-float-text: true;
+}
+
+.mfx-progress-bar,
+.mfx-progress-spinner,
+.mfx-spinner {
+    -mfx-main: #2962ff;
+}
