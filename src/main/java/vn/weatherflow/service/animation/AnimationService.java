@@ -4,6 +4,7 @@ import javafx.animation.FadeTransition;
 import javafx.animation.ScaleTransition;
 import javafx.animation.TranslateTransition;
 import javafx.scene.Node;
+import javafx.scene.layout.Pane;
 import javafx.util.Duration;
 
 public interface AnimationService {
@@ -52,4 +53,10 @@ public interface AnimationService {
      * Bounce animation
      */
     void bounce(Node node);
+
+    void playWeatherScene(String condition, double windSpeed, Pane layer);
+    void playWeatherScene(String condition, double windSpeed, double precipitationProbability, Pane layer);
+    void playWeatherScene(String condition, double windSpeed, double precipitationProbability, double cloudiness, Pane layer);
+
+    void clearWeatherScene(Pane layer);
 }

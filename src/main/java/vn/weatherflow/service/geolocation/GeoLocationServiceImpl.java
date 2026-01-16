@@ -11,7 +11,6 @@ import com.google.gson.Gson;
 import com.google.gson.JsonObject;
 import vn.weatherflow.core.config.AppConfig;
 import vn.weatherflow.service.geolocation.CapitalCityResolver;
-import vn.weatherflow.data.database.SettingsRepository;
 
 import java.time.ZoneId;
 import java.util.ArrayList;
@@ -27,12 +26,8 @@ public class GeoLocationServiceImpl implements GeoLocationService {
     private final Gson gson = new Gson();
     private final AppConfig config = AppConfig.getInstance();
     private final CapitalCityResolver capitalResolver = new CapitalCityResolver();
-    private final SettingsRepository settingsRepository;
-
     @javax.inject.Inject
-    public GeoLocationServiceImpl(SettingsRepository settingsRepository) {
-        this.settingsRepository = settingsRepository;
-    }
+    public GeoLocationServiceImpl() {}
     
     @Override
     public Single<LocationData> getCurrentLocation() {
@@ -44,9 +39,8 @@ public class GeoLocationServiceImpl implements GeoLocationService {
                 log.info("Successfully determined current location: {}", loc.getDisplayName());
             })
             .flatMap(loc -> {
-                boolean useCapital = settingsRepository.getBooleanSetting("use_capital_when_no_permission", true);
                 boolean missingCity = loc.getCityName() == null || loc.getCityName().isEmpty();
-                if (useCapital && missingCity && loc.getCountryCode() != null && !loc.getCountryCode().isEmpty()) {
+                if (missingCity && loc.getCountryCode() != null && !loc.getCountryCode().isEmpty()) {
                     return resolveCapitalWithGeocoding(loc.getCountryCode(), loc.getCountry()).onErrorReturnItem(loc);
                 }
                 return Single.just(loc);

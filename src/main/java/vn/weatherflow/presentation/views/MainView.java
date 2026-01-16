@@ -3,7 +3,6 @@ package vn.weatherflow.presentation.views;
 import com.google.inject.Inject;
 import io.github.palexdev.materialfx.controls.MFXButton;
 import io.github.palexdev.materialfx.controls.MFXTextField;
-import io.github.palexdev.materialfx.controls.MFXToggleButton;
 import io.reactivex.rxjava3.core.Single;
 import javafx.application.Platform;
 import javafx.beans.property.BooleanProperty;
@@ -24,6 +23,12 @@ import vn.weatherflow.service.geolocation.GeoLocationService;
 import vn.weatherflow.service.notification.NotificationService;
 import vn.weatherflow.service.theme.ThemeService;
 import vn.weatherflow.service.weather.WeatherService;
+import javafx.scene.control.ListView;
+import javafx.scene.control.ScrollPane;
+import vn.weatherflow.core.config.AppConfig;
+import vn.weatherflow.service.language.LanguageService;
+import javafx.scene.control.Button;
+import javafx.scene.control.ListCell;
 
 @Slf4j
 public class MainView {
@@ -39,21 +44,23 @@ public class MainView {
     private final NotificationService notificationService;
     private final ThemeManager themeManager;
     private final SettingsRepository settingsRepository;
+    private final LanguageService languageService;
 
     // UI Components
     private HeaderView headerView;
-    private WeatherDashboardView dashboardView;
+    private vn.weatherflow.presentation.views.WeatherDashboardView dashboardView;
     private SidebarView sidebarView;
     private VBox loadingView;
 
     @Inject
     public MainView(WeatherService weatherService,
-                    GeoLocationService geoLocationService,
-                    ThemeService themeService,
-                    AnimationService animationService,
-                    NotificationService notificationService,
-                    ThemeManager themeManager,
-                    SettingsRepository settingsRepository) {
+            GeoLocationService geoLocationService,
+            ThemeService themeService,
+            AnimationService animationService,
+            NotificationService notificationService,
+            ThemeManager themeManager,
+            SettingsRepository settingsRepository,
+            LanguageService languageService) {
 
         this.weatherService = weatherService;
         this.geoLocationService = geoLocationService;
@@ -62,6 +69,7 @@ public class MainView {
         this.notificationService = notificationService;
         this.themeManager = themeManager;
         this.settingsRepository = settingsRepository;
+        this.languageService = languageService;
 
         this.root = new StackPane();
         this.mainContainer = new BorderPane();
@@ -80,12 +88,21 @@ public class MainView {
 
         createLoadingView();
 
-        headerView = new HeaderView(themeManager);
-        dashboardView = new WeatherDashboardView(weatherService, animationService);
-        sidebarView = new SidebarView(geoLocationService, themeService, settingsRepository);
+        headerView = new HeaderView(themeManager, languageService);
+        dashboardView = new vn.weatherflow.presentation.views.WeatherDashboardView(weatherService, animationService,
+                languageService);
+        sidebarView = new SidebarView(geoLocationService, themeService, settingsRepository, weatherService,
+                animationService, languageService, headerView, dashboardView);
+
+        // Wrap dashboard in ScrollPane for scrolling
+        ScrollPane dashboardScroll = new ScrollPane(dashboardView.getView());
+        dashboardScroll.setFitToWidth(true);
+        dashboardScroll.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
+        dashboardScroll.setVbarPolicy(ScrollPane.ScrollBarPolicy.AS_NEEDED);
+        dashboardScroll.getStyleClass().add("dashboard-scroll");
 
         mainContainer.setTop(headerView.getView());
-        mainContainer.setCenter(dashboardView.getView());
+        mainContainer.setCenter(dashboardScroll);
         mainContainer.setLeft(sidebarView.getView());
 
         mainContainer.getStyleClass().add("main-container");
@@ -172,8 +189,7 @@ public class MainView {
 
                         notificationService.showWarning(
                                 "Location Services",
-                                "Không thể xác định vị trí hiện tại. Đang sử dụng Hà Nội làm mặc định."
-                        );
+                                "Không thể xác định vị trí hiện tại. Đang sử dụng Hà Nội làm mặc định.");
                     });
                 });
     }
@@ -217,8 +233,10 @@ public class MainView {
     private static class HeaderView {
         private final HBox view;
         private final BooleanProperty refreshRequested = new SimpleBooleanProperty(false);
+        private final LanguageService languageService;
 
-        public HeaderView(ThemeManager themeManager) {
+        public HeaderView(ThemeManager themeManager, LanguageService languageService) {
+            this.languageService = languageService;
             view = new HBox(20);
             view.setPadding(new Insets(15));
             view.setAlignment(Pos.CENTER_LEFT);
@@ -230,7 +248,7 @@ public class MainView {
             Region spacer = new Region();
             HBox.setHgrow(spacer, Priority.ALWAYS);
 
-            MFXButton refreshButton = new MFXButton("Refresh");
+            MFXButton refreshButton = new MFXButton(languageService.tr("refresh"));
             refreshButton.getStyleClass().add("refresh-button");
             refreshButton.setOnAction(e -> refreshRequested.set(true));
 
@@ -244,105 +262,9 @@ public class MainView {
         public BooleanProperty refreshRequestedProperty() {
             return refreshRequested;
         }
-    }
 
-    // ===========================================================================================
-    // WEATHER DASHBOARD VIEW
-    // ===========================================================================================
-
-    private static class WeatherDashboardView {
-
-        private final VBox view;
-        private final WeatherService weatherService;
-        private final AnimationService animationService;
-
-        private LocationData currentLocation;
-
-        private final Text locationText = new Text();
-        private final Text tempText = new Text();
-        private final Text descText = new Text();
-
-        private final HBox currentBox = new HBox(20);
-        private final VBox hourlyBox = new VBox(8);
-        private final VBox dailyBox = new VBox(8);
-
-        public WeatherDashboardView(WeatherService weatherService, AnimationService animationService) {
-            this.weatherService = weatherService;
-            this.animationService = animationService;
-
-            view = new VBox(20);
-            view.setPadding(new Insets(20));
-            view.getStyleClass().add("dashboard-view");
-
-            locationText.getStyleClass().add("location-text");
-            tempText.getStyleClass().add("temp-text");
-            descText.getStyleClass().add("desc-text");
-
-            currentBox.getChildren().addAll(tempText, descText);
-
-            hourlyBox.getStyleClass().add("hourly-box");
-            dailyBox.getStyleClass().add("daily-box");
-
-            view.getChildren().addAll(locationText, currentBox, hourlyBox, dailyBox);
-        }
-
-        public void updateLocation(LocationData loc) {
-            log.info("Updating dashboard for location: {}", loc.getDisplayName());
-            this.currentLocation = loc;
-            locationText.setText(loc.getDisplayName());
-
-            fetchCurrentWeather(loc);
-            fetchForecast(loc);
-        }
-
-        public Single<Boolean> refreshData() {
-            log.info("Refreshing dashboard data");
-            if (currentLocation != null) {
-                fetchCurrentWeather(currentLocation);
-                fetchForecast(currentLocation);
-            }
-            return Single.just(true);
-        }
-
-        private void fetchCurrentWeather(LocationData loc) {
-            weatherService.getCurrentWeather(loc)
-                    .subscribe(data -> {
-                        tempText.setText(String.format("%.1f°", data.getTemperature()));
-                        descText.setText(data.getDescription());
-                        animationService.fadeIn(currentBox, 250);
-                    }, err -> {
-                        log.error("Failed to load current weather", err);
-                        tempText.setText("N/A");
-                        descText.setText("Không thể tải thời tiết");
-                        animationService.fadeIn(currentBox, 250);
-                    });
-        }
-
-        private void fetchForecast(LocationData loc) {
-            weatherService.getForecast(loc, 7)
-                    .subscribe(fc -> {
-                        hourlyBox.getChildren().clear();
-                        dailyBox.getChildren().clear();
-
-                        Text hTitle = new Text("Giờ tới");
-                        hTitle.getStyleClass().add("section-title");
-                        Text dTitle = new Text("Ngày tới");
-                        dTitle.getStyleClass().add("section-title");
-
-                        hourlyBox.getChildren().addAll(hTitle, new Text("(Đang cập nhật dữ liệu dự báo...)"));
-                        dailyBox.getChildren().addAll(dTitle, new Text("(Đang cập nhật dữ liệu dự báo...)"));
-                    }, err -> {
-                        log.error("Failed to load forecast", err);
-                        hourlyBox.getChildren().clear();
-                        dailyBox.getChildren().clear();
-
-                        hourlyBox.getChildren().add(new Text("Không thể tải dự báo giờ"));
-                        dailyBox.getChildren().add(new Text("Không thể tải dự báo ngày"));
-                    });
-        }
-
-        public VBox getView() {
-            return view;
+        public void updateLabels() {
+            ((MFXButton) view.getChildren().get(2)).setText(languageService.tr("refresh"));
         }
     }
 
@@ -353,23 +275,29 @@ public class MainView {
     private static class SidebarView {
         private final VBox view;
         private final ObjectProperty<LocationData> selectedLocation = new SimpleObjectProperty<>();
+        private final ListView<LocationData> favoritesList = new ListView<>();
+        private final AnimationService animationService;
+        private final LanguageService languageService;
+        private final HeaderView headerView;
+        private final vn.weatherflow.presentation.views.WeatherDashboardView dashboardView;
 
         public SidebarView(GeoLocationService geoLocationService,
-                           ThemeService themeService,
-                           SettingsRepository settingsRepository) {
+                ThemeService themeService,
+                SettingsRepository settingsRepository,
+                WeatherService weatherService,
+                AnimationService animationService,
+                LanguageService languageService,
+                HeaderView headerView,
+                vn.weatherflow.presentation.views.WeatherDashboardView dashboardView) {
+            this.animationService = animationService;
+            this.languageService = languageService;
+            this.headerView = headerView;
+            this.dashboardView = dashboardView;
 
             view = new VBox(12);
             view.setPadding(new Insets(20));
             view.setPrefWidth(300);
             view.getStyleClass().add("sidebar-view");
-
-            // Toggle: dùng thủ đô khi không cấp quyền
-            MFXToggleButton toggle = new MFXToggleButton("Dùng thủ đô khi không cấp quyền");
-            boolean init = settingsRepository.getBooleanSetting("use_capital_when_no_permission", true);
-            toggle.setSelected(init);
-            toggle.selectedProperty().addListener((obs, oldV, newV) ->
-                    settingsRepository.setSetting("use_capital_when_no_permission", String.valueOf(newV))
-            );
 
             // Search field
             MFXTextField searchField = new MFXTextField();
@@ -381,13 +309,48 @@ public class MainView {
             MFXButton favBtn = new MFXButton("Thêm yêu thích");
             buttonRow.getChildren().addAll(searchBtn, favBtn);
 
+            HBox langRow = new HBox(8);
+            MFXButton viBtn = new MFXButton("VI");
+            MFXButton enBtn = new MFXButton("EN");
+            viBtn.setOnAction(e -> {
+                languageService.setLanguage("vi");
+                headerView.updateLabels();
+                dashboardView.refreshData();
+            });
+            enBtn.setOnAction(e -> {
+                languageService.setLanguage("en");
+                headerView.updateLabels();
+                dashboardView.refreshData();
+            });
+            langRow.getChildren().addAll(viBtn, enBtn);
+
+            ListView<LocationData> searchResultsList = new ListView<>();
+            searchResultsList.setPrefHeight(150);
+
             searchBtn.setOnAction(e -> {
                 String q = searchField.getText();
                 if (q != null && !q.isBlank()) {
-                    geoLocationService.searchLocation(q)
-                            .subscribe(loc -> selectedLocation.set(loc), err -> {
-                                log.error("Failed to search location: {}", q, err);
+                    geoLocationService.searchLocations(q, 5)
+                            .subscribe(list -> {
+                                searchResultsList.getItems().setAll(list);
+                            }, err -> {
+                                log.error("Failed to search locations: {}", q, err);
                             });
+                }
+            });
+            searchResultsList.setCellFactory(lv -> new ListCell<>() {
+                @Override
+                protected void updateItem(LocationData item, boolean empty) {
+                    super.updateItem(item, empty);
+                    if (empty || item == null) {
+                        setText(null);
+                        setGraphic(null);
+                    } else {
+                        Button select = new Button(languageService.tr("select"));
+                        select.setOnAction(e -> selectedLocation.set(item));
+                        HBox box = new HBox(8, new Text(item.getDisplayName()), select);
+                        setGraphic(box);
+                    }
                 }
             });
 
@@ -400,7 +363,47 @@ public class MainView {
                 }
             });
 
-            view.getChildren().addAll(toggle, searchField, buttonRow);
+            view.getChildren().addAll(searchField, buttonRow, langRow, searchResultsList);
+
+            VBox capitalsBox = new VBox(8);
+            Text capitalsTitle = new Text(languageService.tr("capitals_title"));
+            capitalsTitle.getStyleClass().add("section-title");
+            capitalsBox.getChildren().add(capitalsTitle);
+            view.getChildren().add(capitalsBox);
+
+            java.util.Map<String, double[]> capitalCoords = new java.util.LinkedHashMap<>();
+            capitalCoords.put("Washington, US", new double[] { 38.9072, -77.0369 });
+            capitalCoords.put("Beijing, CN", new double[] { 39.9042, 116.4074 });
+            capitalCoords.put("Tokyo, JP", new double[] { 35.6762, 139.6503 });
+            capitalCoords.put("London, GB", new double[] { 51.5074, -0.1278 });
+            capitalCoords.put("Ottawa, CA", new double[] { 45.4215, -75.6972 });
+            capitalCoords.forEach((name, latlon) -> {
+                HBox card = new HBox(10);
+                card.getStyleClass().add("capital-card");
+                Text cityText = new Text(name);
+                Text valText = new Text("...");
+                card.getChildren().addAll(cityText, valText);
+                capitalsBox.getChildren().add(card);
+                weatherService.getCurrentWeather(latlon[0], latlon[1])
+                        .subscribe(data -> {
+                            valText.setText(String.format("%.1f° • %s", data.getTemperature(), data.getDescription()));
+                            this.animationService.fadeIn(card, 200);
+                        }, err -> {
+                            valText.setText("N/A");
+                        });
+            });
+
+            favoritesList.setPrefHeight(200);
+            view.getChildren().add(favoritesList);
+            geoLocationService.getFavoriteLocations().subscribe(list -> {
+                favoritesList.getItems().setAll(list);
+            }, err -> {
+            });
+            favoritesList.getSelectionModel().selectedItemProperty().addListener((obs, oldV, newV) -> {
+                if (newV != null) {
+                    selectedLocation.set(newV);
+                }
+            });
         }
 
         public void setCurrentLocation(LocationData loc) {

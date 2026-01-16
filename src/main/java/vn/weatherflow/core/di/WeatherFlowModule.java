@@ -21,6 +21,8 @@ import vn.weatherflow.service.theme.ThemeService;
 import vn.weatherflow.service.theme.ThemeServiceImpl;
 import vn.weatherflow.service.weather.WeatherService;
 import vn.weatherflow.service.weather.WeatherServiceImpl;
+import vn.weatherflow.service.language.LanguageService;
+import vn.weatherflow.service.language.LanguageServiceImpl;
 
 public class WeatherFlowModule extends AbstractModule {
     
@@ -40,6 +42,7 @@ public class WeatherFlowModule extends AbstractModule {
         bind(CacheService.class).to(CacheServiceImpl.class).in(Singleton.class);
         bind(AnimationService.class).to(AnimationServiceImpl.class).in(Singleton.class);
         bind(NotificationService.class).to(NotificationServiceImpl.class).in(Singleton.class);
+        bind(LanguageService.class).to(LanguageServiceImpl.class).in(Singleton.class);
         
         // Data Layer
         bind(WeatherRepository.class).in(Singleton.class);

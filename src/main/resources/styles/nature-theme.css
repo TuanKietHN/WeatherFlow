@@ -1,0 +1,77 @@
+/* ===== Nature Theme ===== */
+/* Green-focused theme inspired by nature */
+
+.main-view {
+    -fx-background-color: linear-gradient(to bottom, #2E7D32, #1B5E20);
+}
+.main-container {
+    -fx-background-color: linear-gradient(to bottom right, rgba(76, 175, 80, 0.15), rgba(27, 94, 32, 0.25));
+}
+
+/* Text colors */
+.app-title,
+.location-text {
+    -fx-fill: #E8F5E9;
+}
+.temp-text {
+    -fx-fill: #A5D6A7;
+}
+.desc-text {
+    -fx-fill: #C8E6C9;
+}
+.section-title {
+    -fx-fill: #81C784;
+}
+
+/* Cards */
+.card, .weather-card {
+    -fx-background-color: rgba(76, 175, 80, 0.2);
+    -fx-border-color: rgba(129, 199, 132, 0.4);
+}
+
+/* Sidebar */
+.sidebar-view {
+    -fx-background-color: linear-gradient(to bottom, rgba(27, 94, 32, 0.95), rgba(46, 125, 50, 0.9));
+}
+
+/* Glass effect */
+.glass-card {
+    -fx-background-color: linear-gradient(to bottom, rgba(129, 199, 132, 0.15), rgba(76, 175, 80, 0.1));
+    -fx-border-color: rgba(165, 214, 167, 0.3);
+}
+
+/* Forecast cards */
+.forecast-hour-card, .forecast-daily-card {
+    -fx-background-color: linear-gradient(to bottom, rgba(129, 199, 132, 0.2), rgba(76, 175, 80, 0.15));
+    -fx-border-color: rgba(165, 214, 167, 0.35);
+}
+
+/* Capital cards */
+.capital-card {
+    -fx-background-color: rgba(76, 175, 80, 0.15);
+}
+
+/* Buttons */
+.mfx-button {
+    -fx-background-color: #43A047;
+    -fx-text-fill: white;
+}
+.mfx-button:hover {
+    -fx-background-color: #66BB6A;
+}
+
+/* Toggle / Inputs */
+.mfx-text-field {
+    -fx-text-fill: #E8F5E9;
+    -fx-background-color: rgba(76, 175, 80, 0.2);
+}
+
+/* Air Quality Card */
+.air-quality-card {
+    -fx-background-color: linear-gradient(to bottom, rgba(129, 199, 132, 0.2), rgba(76, 175, 80, 0.1));
+}
+
+/* Sun/Moon Card */
+.sun-moon-card {
+    -fx-background-color: linear-gradient(to bottom, rgba(165, 214, 167, 0.15), rgba(129, 199, 132, 0.1));
+}

@@ -7,6 +7,11 @@ import javafx.animation.ScaleTransition;
 import javafx.animation.Timeline;
 import javafx.animation.TranslateTransition;
 import javafx.scene.Node;
+import javafx.scene.layout.Pane;
+import javafx.scene.paint.Color;
+import javafx.scene.shape.Circle;
+import javafx.scene.shape.Line;
+import javafx.scene.shape.Rectangle;
 import javafx.util.Duration;
 import lombok.extern.slf4j.Slf4j;
 
@@ -129,5 +134,227 @@ public class AnimationServiceImpl implements AnimationService {
         translateTransition.setCycleCount(Timeline.INDEFINITE);
         translateTransition.setAutoReverse(true);
         translateTransition.play();
+    }
+
+    @Override
+    public void playWeatherScene(String condition, double windSpeed, Pane layer) {
+        playWeatherScene(condition, windSpeed, 0.3, layer);
+    }
+
+    @Override
+    public void playWeatherScene(String condition, double windSpeed, double precipitationProbability, Pane layer) {
+        clearWeatherScene(layer);
+        String c = condition == null ? "" : condition.toLowerCase();
+        double w = layer.getWidth() > 0 ? layer.getWidth() : (layer.getPrefWidth() > 0 ? layer.getPrefWidth() : 600);
+        double h = layer.getHeight() > 0 ? layer.getHeight() : (layer.getPrefHeight() > 0 ? layer.getPrefHeight() : 200);
+        if (c.contains("clear")) {
+            Circle sun = new Circle(Math.min(h, w) * 0.15, Color.web("#FFD54F"));
+            sun.setTranslateX(w * 0.1);
+            sun.setTranslateY(h * 0.4);
+            layer.getChildren().add(sun);
+            ScaleTransition st = new ScaleTransition(Duration.millis(2000), sun);
+            st.setFromX(0.9);
+            st.setFromY(0.9);
+            st.setToX(1.1);
+            st.setToY(1.1);
+            st.setCycleCount(Timeline.INDEFINITE);
+            st.setAutoReverse(true);
+            st.play();
+        } else if (c.contains("cloud") || c.contains("overcast")) {
+            double cloudFactor = Math.max(0.1, Math.min(1.0, precipitationProbability));
+            Rectangle cloud1 = new Rectangle(w * (0.2 + 0.15 * cloudFactor), h * (0.25 + 0.15 * cloudFactor), Color.web("#CFD8DC"));
+            cloud1.setArcWidth(25);
+            cloud1.setArcHeight(25);
+            cloud1.setTranslateY(h * 0.2);
+            Rectangle cloud2 = new Rectangle(w * (0.26 + 0.12 * cloudFactor), h * (0.3 + 0.1 * cloudFactor), Color.web("#B0BEC5"));
+            cloud2.setArcWidth(30);
+            cloud2.setArcHeight(30);
+            cloud2.setTranslateY(h * 0.5);
+            layer.getChildren().addAll(cloud1, cloud2);
+            TranslateTransition t1 = new TranslateTransition(Duration.millis(8000 - 3000 * cloudFactor), cloud1);
+            t1.setFromX(-w * 0.3);
+            t1.setToX(w * 0.6);
+            t1.setCycleCount(Timeline.INDEFINITE);
+            t1.play();
+            TranslateTransition t2 = new TranslateTransition(Duration.millis(12000 - 5000 * cloudFactor), cloud2);
+            t2.setFromX(w * 0.5);
+            t2.setToX(-w * 0.5);
+            t2.setCycleCount(Timeline.INDEFINITE);
+            t2.play();
+        } else if (c.contains("rain") || c.contains("drizzle")) {
+            double factor = Math.max(0.1, Math.min(1.0, precipitationProbability));
+            int drops = Math.max(20, (int)((w / 18) * factor));
+            for (int i = 0; i < drops; i++) {
+                Line drop = new Line(0, 0, 0, 12);
+                drop.setStroke(Color.web("#90CAF9"));
+                drop.setStrokeWidth(2);
+                drop.setTranslateX(Math.random() * w);
+                drop.setTranslateY(-Math.random() * h);
+                layer.getChildren().add(drop);
+                TranslateTransition tt = new TranslateTransition(Duration.millis(1000 + Math.random() * 600), drop);
+                tt.setFromY(drop.getTranslateY());
+                tt.setToY(h);
+                tt.setCycleCount(Timeline.INDEFINITE);
+                tt.play();
+            }
+        } else if (c.contains("snow")) {
+            double factor = Math.max(0.1, Math.min(1.0, precipitationProbability));
+            int flakes = Math.max(15, (int)((w / 28) * factor));
+            for (int i = 0; i < flakes; i++) {
+                Circle snow = new Circle(3, Color.web("#FFFFFF"));
+                snow.setTranslateX(Math.random() * w);
+                snow.setTranslateY(-Math.random() * h);
+                layer.getChildren().add(snow);
+                TranslateTransition tt = new TranslateTransition(Duration.millis(2000 + Math.random() * 1200), snow);
+                tt.setFromY(snow.getTranslateY());
+                tt.setToY(h);
+                tt.setCycleCount(Timeline.INDEFINITE);
+                tt.setAutoReverse(true);
+                tt.play();
+            }
+        } else if (c.contains("thunder")) {
+            Rectangle flash = new Rectangle(w, h, Color.web("#FFFF8D"));
+            flash.setOpacity(0);
+            layer.getChildren().add(flash);
+            Timeline tl = new Timeline(
+                new KeyFrame(Duration.millis(0), new KeyValue(flash.opacityProperty(), 0)),
+                new KeyFrame(Duration.millis(50), new KeyValue(flash.opacityProperty(), 0.7)),
+                new KeyFrame(Duration.millis(150), new KeyValue(flash.opacityProperty(), 0)),
+                new KeyFrame(Duration.millis(300), new KeyValue(flash.opacityProperty(), 0.6)),
+                new KeyFrame(Duration.millis(400), new KeyValue(flash.opacityProperty(), 0))
+            );
+            tl.setCycleCount(Timeline.INDEFINITE);
+            tl.play();
+        } else if (c.contains("mist") || c.contains("fog") || c.contains("haze")) {
+            Rectangle fog = new Rectangle(w, h, Color.web("#ECEFF1", 0.3));
+            layer.getChildren().add(fog);
+            FadeTransition ft = new FadeTransition(Duration.millis(4000), fog);
+            ft.setFromValue(0.2);
+            ft.setToValue(0.5);
+            ft.setCycleCount(Timeline.INDEFINITE);
+            ft.setAutoReverse(true);
+            ft.play();
+        }
+        if (windSpeed > 10) {
+            for (Node n : layer.getChildren()) {
+                TranslateTransition tt = new TranslateTransition(Duration.millis(2000), n);
+                tt.setFromX(n.getTranslateX());
+                tt.setToX(n.getTranslateX() + (windSpeed > 20 ? 30 : 15));
+                tt.setCycleCount(Timeline.INDEFINITE);
+                tt.setAutoReverse(true);
+                tt.play();
+            }
+        }
+    }
+
+    @Override
+    public void playWeatherScene(String condition, double windSpeed, double precipitationProbability, double cloudiness, Pane layer) {
+        clearWeatherScene(layer);
+        String c = condition == null ? "" : condition.toLowerCase();
+        double w = layer.getWidth() > 0 ? layer.getWidth() : (layer.getPrefWidth() > 0 ? layer.getPrefWidth() : 600);
+        double h = layer.getHeight() > 0 ? layer.getHeight() : (layer.getPrefHeight() > 0 ? layer.getPrefHeight() : 200);
+        if (c.contains("clear")) {
+            Circle sun = new Circle(Math.min(h, w) * 0.15, Color.web("#FFD54F"));
+            sun.setTranslateX(w * 0.1);
+            sun.setTranslateY(h * 0.4);
+            layer.getChildren().add(sun);
+            ScaleTransition st = new ScaleTransition(Duration.millis(2000), sun);
+            st.setFromX(0.9);
+            st.setFromY(0.9);
+            st.setToX(1.1);
+            st.setToY(1.1);
+            st.setCycleCount(Timeline.INDEFINITE);
+            st.setAutoReverse(true);
+            st.play();
+        } else if (c.contains("cloud") || c.contains("overcast")) {
+            double cloudFactor = Math.max(0.1, Math.min(1.0, cloudiness / 100.0));
+            Rectangle cloud1 = new Rectangle(w * (0.2 + 0.15 * cloudFactor), h * (0.25 + 0.15 * cloudFactor), Color.web("#CFD8DC"));
+            cloud1.setArcWidth(25);
+            cloud1.setArcHeight(25);
+            cloud1.setTranslateY(h * 0.2);
+            Rectangle cloud2 = new Rectangle(w * (0.26 + 0.12 * cloudFactor), h * (0.3 + 0.1 * cloudFactor), Color.web("#B0BEC5"));
+            cloud2.setArcWidth(30);
+            cloud2.setArcHeight(30);
+            cloud2.setTranslateY(h * 0.5);
+            layer.getChildren().addAll(cloud1, cloud2);
+            TranslateTransition t1 = new TranslateTransition(Duration.millis(8000 - 3000 * cloudFactor), cloud1);
+            t1.setFromX(-w * 0.3);
+            t1.setToX(w * 0.6);
+            t1.setCycleCount(Timeline.INDEFINITE);
+            t1.play();
+            TranslateTransition t2 = new TranslateTransition(Duration.millis(12000 - 5000 * cloudFactor), cloud2);
+            t2.setFromX(w * 0.5);
+            t2.setToX(-w * 0.5);
+            t2.setCycleCount(Timeline.INDEFINITE);
+            t2.play();
+        } else if (c.contains("rain") || c.contains("drizzle")) {
+            double factor = Math.max(0.1, Math.min(1.0, precipitationProbability));
+            int drops = Math.max(20, (int)((w / 18) * factor));
+            for (int i = 0; i < drops; i++) {
+                Line drop = new Line(0, 0, 0, 12);
+                drop.setStroke(Color.web("#90CAF9"));
+                drop.setStrokeWidth(2);
+                drop.setTranslateX(Math.random() * w);
+                drop.setTranslateY(-Math.random() * h);
+                layer.getChildren().add(drop);
+                TranslateTransition tt = new TranslateTransition(Duration.millis(1000 + Math.random() * 600), drop);
+                tt.setFromY(drop.getTranslateY());
+                tt.setToY(h);
+                tt.setCycleCount(Timeline.INDEFINITE);
+                tt.play();
+            }
+        } else if (c.contains("snow")) {
+            double factor = Math.max(0.1, Math.min(1.0, precipitationProbability));
+            int flakes = Math.max(15, (int)((w / 28) * factor));
+            for (int i = 0; i < flakes; i++) {
+                Circle snow = new Circle(3, Color.web("#FFFFFF"));
+                snow.setTranslateX(Math.random() * w);
+                snow.setTranslateY(-Math.random() * h);
+                layer.getChildren().add(snow);
+                TranslateTransition tt = new TranslateTransition(Duration.millis(2000 + Math.random() * 1200), snow);
+                tt.setFromY(snow.getTranslateY());
+                tt.setToY(h);
+                tt.setCycleCount(Timeline.INDEFINITE);
+                tt.setAutoReverse(true);
+                tt.play();
+            }
+        } else if (c.contains("thunder")) {
+            Rectangle flash = new Rectangle(w, h, Color.web("#FFFF8D"));
+            flash.setOpacity(0);
+            layer.getChildren().add(flash);
+            Timeline tl = new Timeline(
+                new KeyFrame(Duration.millis(0), new KeyValue(flash.opacityProperty(), 0)),
+                new KeyFrame(Duration.millis(50), new KeyValue(flash.opacityProperty(), 0.7)),
+                new KeyFrame(Duration.millis(150), new KeyValue(flash.opacityProperty(), 0)),
+                new KeyFrame(Duration.millis(300), new KeyValue(flash.opacityProperty(), 0.6)),
+                new KeyFrame(Duration.millis(400), new KeyValue(flash.opacityProperty(), 0))
+            );
+            tl.setCycleCount(Timeline.INDEFINITE);
+            tl.play();
+        } else if (c.contains("mist") || c.contains("fog") || c.contains("haze")) {
+            Rectangle fog = new Rectangle(w, h, Color.web("#ECEFF1", 0.3));
+            layer.getChildren().add(fog);
+            FadeTransition ft = new FadeTransition(Duration.millis(4000), fog);
+            ft.setFromValue(0.2);
+            ft.setToValue(0.5);
+            ft.setCycleCount(Timeline.INDEFINITE);
+            ft.setAutoReverse(true);
+            ft.play();
+        }
+        if (windSpeed > 10) {
+            for (Node n : layer.getChildren()) {
+                TranslateTransition tt = new TranslateTransition(Duration.millis(2000), n);
+                tt.setFromX(n.getTranslateX());
+                tt.setToX(n.getTranslateX() + (windSpeed > 20 ? 30 : 15));
+                tt.setCycleCount(Timeline.INDEFINITE);
+                tt.setAutoReverse(true);
+                tt.play();
+            }
+        }
+    }
+
+    @Override
+    public void clearWeatherScene(Pane layer) {
+        layer.getChildren().clear();
     }
 }

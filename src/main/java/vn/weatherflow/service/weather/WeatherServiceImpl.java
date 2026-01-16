@@ -11,6 +11,7 @@ import okhttp3.Request;
 import okhttp3.Response;
 import com.google.gson.Gson;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonArray;
 import vn.weatherflow.core.config.AppConfig;
 
 import java.time.LocalDateTime;
@@ -135,6 +136,9 @@ public class WeatherServiceImpl implements WeatherService {
     private Single<WeatherData> fetchCurrentWeather(double latitude, double longitude) {
         return Single.fromCallable(() -> {
             String apiKey = config.getOpenWeatherApiKey();
+            if (apiKey == null || apiKey.isEmpty()) {
+                throw new RuntimeException("API key missing");
+            }
             String units = config.isMetric() ? "metric" : "imperial";
             String lang = config.getDefaultLanguage();
             HttpUrl url = HttpUrl.parse(config.getOpenWeatherBaseUrl()).newBuilder()
@@ -153,11 +157,15 @@ public class WeatherServiceImpl implements WeatherService {
                 JsonObject wind = json.getAsJsonObject("wind");
                 JsonObject sys = json.getAsJsonObject("sys");
                 JsonObject weather0 = json.getAsJsonArray("weather").get(0).getAsJsonObject();
+                long timezoneOffset = json.has("timezone") ? json.get("timezone").getAsLong() : 0;
+                java.time.ZoneOffset zoneOffset = java.time.ZoneOffset.ofTotalSeconds((int) timezoneOffset);
+                LocalDateTime localTimestamp = LocalDateTime.ofEpochSecond(json.get("dt").getAsLong(), 0, zoneOffset);
+                
                 WeatherData data = WeatherData.builder()
                     .locationName(json.get("name").getAsString())
                     .latitude(latitude)
                     .longitude(longitude)
-                    .timestamp(LocalDateTime.now())
+                    .timestamp(localTimestamp)
                     .temperature(main.get("temp").getAsDouble())
                     .feelsLike(main.get("feels_like").getAsDouble())
                     .humidity(main.get("humidity").getAsDouble())
@@ -170,7 +178,8 @@ public class WeatherServiceImpl implements WeatherService {
                     .description(weather0.get("description").getAsString())
                     .iconCode(weather0.get("icon").getAsString())
                     .country(sys.get("country").getAsString())
-                    .timezone(json.has("timezone") ? json.get("timezone").getAsLong() + "" : "")
+                    .timezone(json.has("timezone") ? json.get("timezone").getAsString() : "")
+                    .timezoneOffset(timezoneOffset)
                     .build();
                 return data;
             }
@@ -180,6 +189,9 @@ public class WeatherServiceImpl implements WeatherService {
     private Single<ForecastData> fetchForecast(double latitude, double longitude, int days) {
         return Single.fromCallable(() -> {
             String apiKey = config.getOpenWeatherApiKey();
+            if (apiKey == null || apiKey.isEmpty()) {
+                throw new RuntimeException("API key missing");
+            }
             String units = config.isMetric() ? "metric" : "imperial";
             String lang = config.getDefaultLanguage();
             HttpUrl url = HttpUrl.parse(config.getOpenWeatherBaseUrl()).newBuilder()
@@ -194,12 +206,107 @@ public class WeatherServiceImpl implements WeatherService {
             try (Response response = http.newCall(request).execute()) {
                 if (!response.isSuccessful()) throw new RuntimeException("HTTP " + response.code());
                 JsonObject json = gson.fromJson(response.body().charStream(), JsonObject.class);
-                ForecastData data = ForecastData.builder()
+                
+                ForecastData.ForecastDataBuilder builder = ForecastData.builder()
                     .locationName(json.getAsJsonObject("city").get("name").getAsString())
                     .latitude(latitude)
                     .longitude(longitude)
-                    .build();
-                return data;
+                    .timezone(json.getAsJsonObject("city").has("timezone") ? 
+                             json.getAsJsonObject("city").get("timezone").getAsString() : null)
+                    .timezoneOffset(json.getAsJsonObject("city").has("timezone") ? 
+                                   json.getAsJsonObject("city").get("timezone").getAsLong() : 0);
+
+                // Parse hourly forecasts from list (limit to 12)
+                java.util.List<ForecastData.HourlyForecast> hourlyList = new java.util.ArrayList<>();
+                if (json.has("list")) {
+                    JsonArray arr = json.getAsJsonArray("list");
+                    int limit = Math.min(arr.size(), 12);
+                    for (int i = 0; i < limit; i++) {
+                        JsonObject item = arr.get(i).getAsJsonObject();
+                        JsonObject main = item.getAsJsonObject("main");
+                        JsonObject wind = item.has("wind") ? item.getAsJsonObject("wind") : new JsonObject();
+                        JsonObject clouds = item.has("clouds") ? item.getAsJsonObject("clouds") : new JsonObject();
+                        JsonArray weather = item.getAsJsonArray("weather");
+                        JsonObject weatherObj = weather.size() > 0 ? weather.get(0).getAsJsonObject() : new JsonObject();
+                        
+                        ForecastData.HourlyForecast hf = ForecastData.HourlyForecast.builder()
+                            .timestamp(java.time.LocalDateTime.ofEpochSecond(item.get("dt").getAsLong(), 0, java.time.ZoneOffset.UTC))
+                            .temperature(main.get("temp").getAsDouble())
+                            .feelsLike(main.get("feels_like").getAsDouble())
+                            .humidity(main.get("humidity").getAsDouble())
+                            .pressure(main.get("pressure").getAsDouble())
+                            .windSpeed(wind.has("speed") ? wind.get("speed").getAsDouble() : 0)
+                            .windDirection(wind.has("deg") ? wind.get("deg").getAsDouble() : 0)
+                            .cloudiness(clouds.has("all") ? clouds.get("all").getAsInt() : 0)
+                            .precipitationProbability(item.has("pop") ? item.get("pop").getAsDouble() : 0)
+                            .mainCondition(weatherObj.has("main") ? weatherObj.get("main").getAsString() : "Unknown")
+                            .description(weatherObj.has("description") ? weatherObj.get("description").getAsString() : "")
+                            .iconCode(weatherObj.has("icon") ? weatherObj.get("icon").getAsString() : "01d")
+                            .build();
+                        hourlyList.add(hf);
+                    }
+                }
+                builder.hourly(hourlyList);
+
+                // Group hourly data by day to create daily forecasts
+                java.util.List<ForecastData.DailyForecast> dailyList = new java.util.ArrayList<>();
+                java.util.Map<String, java.util.List<ForecastData.HourlyForecast>> dailyGroups = new java.util.HashMap<>();
+                
+                // Group hourly forecasts by date
+                for (ForecastData.HourlyForecast hf : hourlyList) {
+                    String dateKey = hf.getTimestamp().toLocalDate().toString();
+                    dailyGroups.computeIfAbsent(dateKey, k -> new java.util.ArrayList<>()).add(hf);
+                }
+                
+                // Create daily forecasts (limit to requested days)
+                int dailyCount = 0;
+                for (String dateKey : dailyGroups.keySet()) {
+                    if (dailyCount >= days) break;
+                    
+                    java.util.List<ForecastData.HourlyForecast> dayForecasts = dailyGroups.get(dateKey);
+                    if (dayForecasts.isEmpty()) continue;
+                    
+                    // Calculate min/max temperature for the day
+                    double minTemp = dayForecasts.stream().mapToDouble(ForecastData.HourlyForecast::getTemperature).min().orElse(0);
+                    double maxTemp = dayForecasts.stream().mapToDouble(ForecastData.HourlyForecast::getTemperature).max().orElse(0);
+                    double avgTemp = dayForecasts.stream().mapToDouble(ForecastData.HourlyForecast::getTemperature).average().orElse(0);
+                    
+                    // Use midday forecast as representative
+                    ForecastData.HourlyForecast midday = dayForecasts.get(dayForecasts.size() / 2);
+                    
+                    ForecastData.DailyForecast.TemperatureInfo tempInfo = ForecastData.DailyForecast.TemperatureInfo.builder()
+                        .morning(minTemp)
+                        .day(avgTemp)
+                        .evening(maxTemp)
+                        .night(minTemp)
+                        .min(minTemp)
+                        .max(maxTemp)
+                        .build();
+                    
+                    ForecastData.DailyForecast df = ForecastData.DailyForecast.builder()
+                        .date(midday.getTimestamp().toLocalDate().atStartOfDay())
+                        .sunrise(java.time.LocalDateTime.now()) // Will be calculated separately if needed
+                        .sunset(java.time.LocalDateTime.now()) // Will be calculated separately if needed
+                        .temperature(tempInfo)
+                        .feelsLike(tempInfo) // Simplified: use same as temperature
+                        .pressure(midday.getPressure())
+                        .humidity(midday.getHumidity())
+                        .windSpeed(midday.getWindSpeed())
+                        .windDirection(midday.getWindDirection())
+                        .cloudiness(midday.getCloudiness())
+                        .precipitationProbability(dayForecasts.stream().mapToDouble(ForecastData.HourlyForecast::getPrecipitationProbability).max().orElse(0))
+                        .precipitation(0) // Not available in 2.5 API
+                        .mainCondition(midday.getMainCondition())
+                        .description(midday.getDescription())
+                        .iconCode(midday.getIconCode())
+                        .build();
+                    
+                    dailyList.add(df);
+                    dailyCount++;
+                }
+                builder.daily(dailyList);
+                
+                return builder.build();
             }
         });
     }
@@ -221,14 +328,126 @@ public class WeatherServiceImpl implements WeatherService {
             try (Response response = http.newCall(request).execute()) {
                 if (!response.isSuccessful()) throw new RuntimeException("HTTP " + response.code());
                 JsonObject json = gson.fromJson(response.body().charStream(), JsonObject.class);
-                ForecastData data = ForecastData.builder()
+                ForecastData.ForecastDataBuilder builder = ForecastData.builder()
                     .locationName("OneCall")
                     .latitude(latitude)
                     .longitude(longitude)
                     .timezone(json.has("timezone") ? json.get("timezone").getAsString() : null)
-                    .timezoneOffset(json.has("timezone_offset") ? json.get("timezone_offset").getAsLong() : 0)
-                    .build();
-                return data;
+                    .timezoneOffset(json.has("timezone_offset") ? json.get("timezone_offset").getAsLong() : 0);
+
+                // Current
+                if (json.has("current")) {
+                    JsonObject cur = json.getAsJsonObject("current");
+                    ForecastData.CurrentForecast current = ForecastData.CurrentForecast.builder()
+                        .timestamp(java.time.LocalDateTime.ofEpochSecond(cur.get("dt").getAsLong(), 0, java.time.ZoneOffset.UTC))
+                        .temperature(cur.get("temp").getAsDouble())
+                        .feelsLike(cur.get("feels_like").getAsDouble())
+                        .humidity(cur.get("humidity").getAsDouble())
+                        .pressure(cur.get("pressure").getAsDouble())
+                        .windSpeed(cur.get("wind_speed").getAsDouble())
+                        .windDirection(cur.has("wind_deg") ? cur.get("wind_deg").getAsDouble() : 0)
+                        .cloudiness(cur.get("clouds").getAsInt())
+                        .uvIndex(cur.has("uvi") ? cur.get("uvi").getAsDouble() : 0)
+                        .visibility(cur.has("visibility") ? cur.get("visibility").getAsDouble() / 1000.0 : 0)
+                        .mainCondition(cur.getAsJsonArray("weather").get(0).getAsJsonObject().get("main").getAsString())
+                        .description(cur.getAsJsonArray("weather").get(0).getAsJsonObject().get("description").getAsString())
+                        .iconCode(cur.getAsJsonArray("weather").get(0).getAsJsonObject().get("icon").getAsString())
+                        .build();
+                    builder.current(current);
+                }
+
+                // Hourly (limit to 12)
+                java.util.List<ForecastData.HourlyForecast> hourlyList = new java.util.ArrayList<>();
+                if (json.has("hourly")) {
+                    JsonArray arr = json.getAsJsonArray("hourly");
+                    int limit = Math.min(arr.size(), 12);
+                    for (int i = 0; i < limit; i++) {
+                        JsonObject h = arr.get(i).getAsJsonObject();
+                        ForecastData.HourlyForecast hf = ForecastData.HourlyForecast.builder()
+                            .timestamp(java.time.LocalDateTime.ofEpochSecond(h.get("dt").getAsLong(), 0, java.time.ZoneOffset.UTC))
+                            .temperature(h.get("temp").getAsDouble())
+                            .feelsLike(h.get("feels_like").getAsDouble())
+                            .humidity(h.get("humidity").getAsDouble())
+                            .pressure(h.get("pressure").getAsDouble())
+                            .windSpeed(h.get("wind_speed").getAsDouble())
+                            .windDirection(h.has("wind_deg") ? h.get("wind_deg").getAsDouble() : 0)
+                            .cloudiness(h.get("clouds").getAsInt())
+                            .precipitationProbability(h.has("pop") ? h.get("pop").getAsDouble() : 0)
+                            .mainCondition(h.getAsJsonArray("weather").get(0).getAsJsonObject().get("main").getAsString())
+                            .description(h.getAsJsonArray("weather").get(0).getAsJsonObject().get("description").getAsString())
+                            .iconCode(h.getAsJsonArray("weather").get(0).getAsJsonObject().get("icon").getAsString())
+                            .build();
+                        hourlyList.add(hf);
+                    }
+                }
+                builder.hourly(hourlyList);
+
+                // Daily (limit to days)
+                java.util.List<ForecastData.DailyForecast> dailyList = new java.util.ArrayList<>();
+                if (json.has("daily")) {
+                    JsonArray arr = json.getAsJsonArray("daily");
+                    int limit = Math.min(arr.size(), days);
+                    for (int i = 0; i < limit; i++) {
+                        JsonObject d = arr.get(i).getAsJsonObject();
+                        ForecastData.DailyForecast.TemperatureInfo tempInfo = ForecastData.DailyForecast.TemperatureInfo.builder()
+                            .morning(d.getAsJsonObject("temp").get("morn").getAsDouble())
+                            .day(d.getAsJsonObject("temp").get("day").getAsDouble())
+                            .evening(d.getAsJsonObject("temp").get("eve").getAsDouble())
+                            .night(d.getAsJsonObject("temp").get("night").getAsDouble())
+                            .min(d.getAsJsonObject("temp").get("min").getAsDouble())
+                            .max(d.getAsJsonObject("temp").get("max").getAsDouble())
+                            .build();
+                        ForecastData.DailyForecast df = ForecastData.DailyForecast.builder()
+                            .date(java.time.LocalDateTime.ofEpochSecond(d.get("dt").getAsLong(), 0, java.time.ZoneOffset.UTC))
+                            .sunrise(java.time.LocalDateTime.ofEpochSecond(d.get("sunrise").getAsLong(), 0, java.time.ZoneOffset.UTC))
+                            .sunset(java.time.LocalDateTime.ofEpochSecond(d.get("sunset").getAsLong(), 0, java.time.ZoneOffset.UTC))
+                            .temperature(tempInfo)
+                            .feelsLike(ForecastData.DailyForecast.TemperatureInfo.builder()
+                                .morning(d.getAsJsonObject("feels_like").get("morn").getAsDouble())
+                                .day(d.getAsJsonObject("feels_like").get("day").getAsDouble())
+                                .evening(d.getAsJsonObject("feels_like").get("eve").getAsDouble())
+                                .night(d.getAsJsonObject("feels_like").get("night").getAsDouble())
+                                .build())
+                            .pressure(d.get("pressure").getAsDouble())
+                            .humidity(d.get("humidity").getAsDouble())
+                            .windSpeed(d.get("wind_speed").getAsDouble())
+                            .windDirection(d.has("wind_deg") ? d.get("wind_deg").getAsDouble() : 0)
+                            .cloudiness(d.get("clouds").getAsInt())
+                            .precipitationProbability(d.has("pop") ? d.get("pop").getAsDouble() : 0)
+                            .precipitation(d.has("rain") ? d.get("rain").getAsDouble() : 0)
+                            .mainCondition(d.getAsJsonArray("weather").get(0).getAsJsonObject().get("main").getAsString())
+                            .description(d.getAsJsonArray("weather").get(0).getAsJsonObject().get("description").getAsString())
+                            .iconCode(d.getAsJsonArray("weather").get(0).getAsJsonObject().get("icon").getAsString())
+                            .build();
+                        dailyList.add(df);
+                    }
+                }
+                builder.daily(dailyList);
+
+                java.util.List<ForecastData.Alert> alerts = new java.util.ArrayList<>();
+                if (json.has("alerts")) {
+                    JsonArray arr = json.getAsJsonArray("alerts");
+                    for (int i = 0; i < arr.size(); i++) {
+                        JsonObject a = arr.get(i).getAsJsonObject();
+                        java.util.List<String> tagList = new java.util.ArrayList<>();
+                        if (a.has("tags")) {
+                            JsonArray tagsArr = a.getAsJsonArray("tags");
+                            for (int t = 0; t < tagsArr.size(); t++) tagList.add(tagsArr.get(t).getAsString());
+                        }
+                        ForecastData.Alert alert = ForecastData.Alert.builder()
+                            .senderName(a.has("sender_name") ? a.get("sender_name").getAsString() : "")
+                            .event(a.has("event") ? a.get("event").getAsString() : "")
+                            .start(java.time.LocalDateTime.ofEpochSecond(a.get("start").getAsLong(), 0, java.time.ZoneOffset.UTC))
+                            .end(java.time.LocalDateTime.ofEpochSecond(a.get("end").getAsLong(), 0, java.time.ZoneOffset.UTC))
+                            .description(a.has("description") ? a.get("description").getAsString() : "")
+                            .tags(tagList)
+                            .build();
+                        alerts.add(alert);
+                    }
+                }
+                builder.alerts(alerts);
+
+                return builder.build();
             }
         });
     }
